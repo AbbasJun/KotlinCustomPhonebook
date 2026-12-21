@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- جلد دفترچه -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37,28 h34 a4,4 0 0 1 4,4 v44 a4,4 0 0 1 -4,4 h-34 a4,4 0 0 1 -4,-4 v-44 a4,4 0 0 1 4,-4 z" />
+    <!-- زبانه‌های کنار دفترچه -->
+    <path android:fillColor="#B2DFDB" android:pathData="M75,36 h4 v9 h-4 z" />
+    <path android:fillColor="#B2DFDB" android:pathData="M75,49 h4 v9 h-4 z" />
+    <path android:fillColor="#B2DFDB" android:pathData="M75,62 h4 v9 h-4 z" />
+    <!-- آدم -->
+    <path android:fillColor="#00695C" android:pathData="M54,41 a7,7 0 1 0 0.001,0 z" />
+    <path android:fillColor="#00695C" android:pathData="M41,70 a13,11 0 0 1 26,0 z" />
+</vector>
