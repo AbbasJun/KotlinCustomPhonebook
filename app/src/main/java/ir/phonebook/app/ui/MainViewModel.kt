@@ -115,6 +115,9 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     val allContacts: StateFlow<List<Contact>> = repo.observeContacts()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val memberships: StateFlow<List<Membership>> = repo.observeMemberships()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val totalContacts: StateFlow<Int> = repo.observeContacts().map { it.size }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 

@@ -232,13 +232,25 @@ private fun GroupRuleCard(name: String, size: Int, rule: GroupRule?, onChange: (
 @Composable
 private fun ContactPickerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val all by vm.allContacts.collectAsState()
+    val groups by vm.groups.collectAsState()
+    val memberships by vm.memberships.collectAsState()
     var query by remember { mutableStateOf("") }
+    var groupId by remember { mutableStateOf<Long?>(null) }
+    var firstN by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(vm.manualIds) }
     val sorted = remember(all) { all.sortedBy { it.displayName } }
-    val shown = remember(sorted, query) {
+    val shown = remember(sorted, query, groupId, memberships) {
+        var list = sorted
+        val gid = groupId
+        if (gid != null) {
+            val ids = memberships.filter { it.groupId == gid }.map { it.contactId }.toHashSet()
+            list = list.filter { it.id in ids }
+        }
         val k = Fa.key(query)
-        if (k.isEmpty()) sorted
-        else sorted.filter { Fa.key("${it.firstName} ${it.lastName} ${it.nickName} ${it.companyName} ${it.mobile}").contains(k) }
+        if (k.isNotEmpty()) {
+            list = list.filter { Fa.key("${it.firstName} ${it.lastName} ${it.nickName} ${it.companyName} ${it.mobile}").contains(k) }
+        }
+        list
     }
 
     androidx.compose.ui.window.Dialog(
@@ -248,23 +260,52 @@ private fun ContactPickerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
         androidx.compose.material3.Surface(
             Modifier
                 .fillMaxWidth(0.94f)
-                .fillMaxSize(0.88f),
+                .fillMaxSize(0.9f),
             shape = MaterialTheme.shapes.extraLarge,
         ) {
             Column(Modifier.padding(12.dp)) {
                 Text("انتخاب افراد (${picked.size} نفر)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(selected = groupId == null, onClick = { groupId = null }, label = { Text("همه") })
+                    groups.forEach { g ->
+                        FilterChip(selected = groupId == g.id, onClick = { groupId = g.id }, label = { Text("${g.name} (${g.count})") })
+                    }
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("جستجو") },
                     singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { picked = picked + shown.map { it.id } }) { Text("انتخاب همهٔ نتایج") }
-                    TextButton(onClick = { picked = picked - shown.map { it.id }.toSet() }) { Text("لغو انتخاب نتایج") }
+                Row(
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { picked = picked + shown.map { it.id } }) { Text("انتخاب همهٔ ${shown.size} نفر") }
+                    TextButton(onClick = { picked = picked - shown.map { it.id }.toSet() }) { Text("لغو انتخاب این‌ها") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = firstN,
+                        onValueChange = { firstN = Digits.toLatin(it).filter { c -> c in '0'..'9' }.take(5) },
+                        label = { Text("تعداد") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.width(110.dp),
+                    )
+                    OutlinedButton(
+                        enabled = (firstN.toIntOrNull() ?: 0) > 0,
+                        onClick = { picked = picked + shown.take(firstN.toInt()).map { it.id } },
+                    ) { Text("انتخاب N نفر اول این فهرست") }
                 }
                 LazyColumn(Modifier.weight(1f)) {
                     items(shown, key = { it.id }) { c ->
