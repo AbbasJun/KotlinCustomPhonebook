@@ -13,8 +13,8 @@ android {
         applicationId = "ir.phonebook.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // امضای نسخهٔ نهایی: اگر متغیرهای محیطی تنظیم باشند از کلید شما استفاده می‌شود، وگرنه با کلید debug امضا می‌شود (قابل نصب).
