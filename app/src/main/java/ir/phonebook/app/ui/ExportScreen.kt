@@ -97,7 +97,7 @@ fun ExportScreen(vm: MainViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { showPicker = true }) { Text("انتخاب افراد") }
                         if (vm.manualIds.isNotEmpty()) {
-                            TextButton(onClick = { vm.setManualIds(emptySet()) }) { Text("پاک کردن") }
+                            TextButton(onClick = { vm.updateManualIds(emptySet()) }) { Text("پاک کردن") }
                         }
                     }
                 }
@@ -288,7 +288,7 @@ private fun ContactPickerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("انصراف") }
                     Button(onClick = {
-                        vm.setManualIds(picked)
+                        vm.updateManualIds(picked)
                         onDismiss()
                     }) { Text("تأیید") }
                 }

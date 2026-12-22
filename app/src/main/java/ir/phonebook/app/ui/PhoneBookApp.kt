@@ -269,7 +269,7 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     listOf("عادی" to 1f, "بزرگ" to 1.2f, "خیلی بزرگ" to 1.4f).forEach { (label, scale) ->
                         FilterChip(
                             selected = vm.fontScale == scale,
-                            onClick = { vm.setFontScale(scale) },
+                            onClick = { vm.updateFontScale(scale) },
                             label = { Text(label) },
                         )
                     }

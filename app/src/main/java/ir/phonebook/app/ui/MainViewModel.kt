@@ -99,7 +99,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         messages.tryEmit(text)
     }
 
-    fun setFontScale(value: Float) {
+    fun updateFontScale(value: Float) {
         fontScale = value
         prefs.edit().putFloat("fontScale", value).apply()
     }
@@ -288,7 +288,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         exportNumbers = null
     }
 
-    fun setManualIds(ids: Set<Long>) {
+    fun updateManualIds(ids: Set<Long>) {
         manualIds = ids
         exportNumbers = null
     }
