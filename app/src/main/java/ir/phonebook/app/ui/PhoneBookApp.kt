@@ -67,7 +67,11 @@ fun PhoneBookApp(vm: MainViewModel) {
     }
     val saveTxt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { vm.finishSave(it) }
     val saveXlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.XLSX.mime)) { vm.finishSave(it) }
+    val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.chooseBackupFolder(uri)
+    }
     val pickFile: () -> Unit = { openLauncher.launch(arrayOf("*/*")) }
+    val pickFolder: () -> Unit = { treeLauncher.launch(null) }
 
     LaunchedEffect(vm.outFile) {
         val f = vm.outFile ?: return@LaunchedEffect
@@ -95,7 +99,7 @@ fun PhoneBookApp(vm: MainViewModel) {
             when {
                 session != null -> ImportScreen(vm, session)
                 overlay is Overlay.ContactEditor -> ContactEditorScreen(vm, overlay.contactId)
-                else -> MainScaffold(vm, pickFile)
+                else -> MainScaffold(vm, pickFile, pickFolder)
             }
 
             SnackbarHost(
@@ -147,7 +151,7 @@ fun PhoneBookApp(vm: MainViewModel) {
 }
 
 @Composable
-private fun MainScaffold(vm: MainViewModel, onPickFile: () -> Unit) {
+private fun MainScaffold(vm: MainViewModel, onPickFile: () -> Unit, onPickFolder: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
@@ -238,14 +242,14 @@ private fun MainScaffold(vm: MainViewModel, onPickFile: () -> Unit) {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (vm.tab) {
-                Tab.Contacts -> ContactsScreen(vm, onPickFile)
+                Tab.Contacts -> ContactsScreen(vm, onPickFile, onPickFolder)
                 Tab.Groups -> GroupsScreen(vm)
                 Tab.Export -> ExportScreen(vm)
             }
         }
     }
 
-    if (showSettings) SettingsDialog(vm, onDismiss = { showSettings = false })
+    if (showSettings) SettingsDialog(vm, onPickFolder, onDismiss = { showSettings = false })
     if (confirmWipe) {
         ConfirmDialog(
             title = "حذف همهٔ اطلاعات",
@@ -258,7 +262,15 @@ private fun MainScaffold(vm: MainViewModel, onPickFile: () -> Unit) {
 }
 
 @Composable
-private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+private fun SettingsDialog(vm: MainViewModel, onPickFolder: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val versionName = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("تنظیمات و درباره") },
@@ -274,10 +286,25 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                         )
                     }
                 }
+                Text("پشتیبان خودکار هفتگی", style = MaterialTheme.typography.titleSmall)
+                if (vm.backupFolder == null) {
+                    Text("غیرفعال است. یک پوشه انتخاب کنید تا هر هفته (هنگام باز کردن برنامه) یک فایل اکسل پشتیبان آنجا ذخیره شود.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onPickFolder) { Text("انتخاب پوشه و فعال‌سازی") }
+                } else {
+                    val last = if (vm.lastBackup == 0L) "هنوز انجام نشده"
+                    else java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US).format(java.util.Date(vm.lastBackup))
+                    Text("فعال است. آخرین پشتیبان: $last", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { vm.runBackup(manual = true) }) { Text("پشتیبان‌گیری همین حالا") }
+                        TextButton(onClick = onPickFolder) { Text("تغییر پوشه") }
+                    }
+                    TextButton(onClick = { vm.disableAutoBackup() }) { Text("غیرفعال کردن") }
+                }
                 Text(
                     "دفترچه تلفن مخصوص ارسال پیامک گروهی.\n" +
                         "اطلاعات فقط روی همین گوشی ذخیره می‌شود و به اینترنت ارسال نمی‌شود.\n" +
-                        "نسخهٔ 1.0",
+                        "برنامه‌نویس: عباس کریمی\n" +
+                        "نسخهٔ $versionName",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

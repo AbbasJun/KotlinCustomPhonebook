@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import ir.phonebook.app.data.Contact
 
 @Composable
-fun ContactsScreen(vm: MainViewModel, onPickFile: () -> Unit) {
+fun ContactsScreen(vm: MainViewModel, onPickFile: () -> Unit, onPickFolder: () -> Unit) {
     val contacts by vm.visibleContacts.collectAsState()
     val groups by vm.groups.collectAsState()
     val total by vm.totalContacts.collectAsState()
@@ -65,6 +65,7 @@ fun ContactsScreen(vm: MainViewModel, onPickFile: () -> Unit) {
 
     var pickGroup by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var newGroupFromSelection by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -80,6 +81,23 @@ fun ContactsScreen(vm: MainViewModel, onPickFile: () -> Unit) {
                     TextButton(onClick = { vm.exportSample() }) { Text("دریافت فایل نمونهٔ اکسل") }
                 }
                 return@Column
+            }
+
+            if (vm.backupFolder == null && !vm.backupNagDismissed) {
+                androidx.compose.material3.Card(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("اطلاعات فقط روی همین گوشی است. پشتیبان‌گیری خودکار هفتگی را فعال کنید.")
+                        Row {
+                            TextButton(onClick = onPickFolder) { Text("فعال‌سازی") }
+                            TextButton(onClick = { vm.dismissBackupNag() }) { Text("بعداً") }
+                        }
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -121,6 +139,7 @@ fun ContactsScreen(vm: MainViewModel, onPickFile: () -> Unit) {
                     AssistChip(onClick = { vm.selectAllVisible() }, label = { Text("انتخاب همه (${contacts.size})") })
                     if (vm.selectedIds.isNotEmpty()) {
                         AssistChip(onClick = { pickGroup = true }, label = { Text("افزودن به گروه") })
+                        AssistChip(onClick = { newGroupFromSelection = true }, label = { Text("ساخت گروه جدید از این‌ها") })
                         if (filter != null) {
                             AssistChip(onClick = { vm.removeSelectedFromGroup() }, label = { Text("خروج از این گروه") })
                         }
@@ -195,6 +214,41 @@ fun ContactsScreen(vm: MainViewModel, onPickFile: () -> Unit) {
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { pickGroup = false }) { Text("انصراف") } },
+        )
+    }
+    if (newGroupFromSelection) {
+        var name by remember { mutableStateOf("") }
+        var moveOut by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { newGroupFromSelection = false },
+            title = { Text("گروه جدید از ${vm.selectedIds.size} نفر انتخاب‌شده") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("نام گروه جدید") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (filter != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = moveOut, onCheckedChange = { moveOut = it })
+                            Text("از گروه فعلی خارج شوند (انتقال)")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        vm.createGroupFromSelection(name, moveOut)
+                        newGroupFromSelection = false
+                    },
+                ) { Text("ساخت گروه") }
+            },
+            dismissButton = { TextButton(onClick = { newGroupFromSelection = false }) { Text("انصراف") } },
         )
     }
     if (confirmDelete) {

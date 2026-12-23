@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ir.phonebook.app.core.Digits
@@ -53,7 +55,16 @@ fun ExportScreen(vm: MainViewModel) {
     val groups by vm.groups.collectAsState()
     val total by vm.totalContacts.collectAsState()
     val clipboard = LocalClipboardManager.current
+    val memberships by vm.memberships.collectAsState()
+    val allContacts by vm.allContacts.collectAsState()
     var showPicker by remember { mutableStateOf(false) }
+    var nameFor by remember { mutableStateOf<Boolean?>(null) }
+    var pickerGroup by remember { mutableStateOf<Long?>(null) }
+    // شناسهٔ اعضای هر گروه (برای نمایش تیک کامل/نیمه مثل ویندوز)
+    val membersOf = remember(memberships) {
+        memberships.groupBy { it.groupId }.mapValues { e -> e.value.map { it.contactId }.toSet() }
+    }
+    val allIds = remember(allContacts) { allContacts.map { it.id }.toSet() }
 
     val hasSelection = vm.exportRules.isNotEmpty() || vm.manualIds.isNotEmpty()
 
@@ -73,18 +84,32 @@ fun ExportScreen(vm: MainViewModel) {
 
         item { SectionTitle("۱) انتخاب از گروه‌ها") }
         item {
+            val gid = PhoneBookRepository.ALL_CONTACTS
             GroupRuleCard(
                 name = "همهٔ مخاطبین",
                 size = total,
-                rule = vm.exportRules[PhoneBookRepository.ALL_CONTACTS],
-                onChange = { vm.setRule(PhoneBookRepository.ALL_CONTACTS, it) },
+                rule = vm.exportRules[gid],
+                manualCount = vm.manualIds.count { it in allIds },
+                onToggle = { toggleGroup(vm, gid, allIds) },
+                onPick = {
+                    pickerGroup = null
+                    showPicker = true
+                },
+                onChange = { vm.setRule(gid, it) },
             )
         }
         items(groups, key = { it.id }) { g ->
+            val members = membersOf[g.id].orEmpty()
             GroupRuleCard(
                 name = g.name,
                 size = g.count,
                 rule = vm.exportRules[g.id],
+                manualCount = vm.manualIds.count { it in members },
+                onToggle = { toggleGroup(vm, g.id, members) },
+                onPick = {
+                    pickerGroup = g.id
+                    showPicker = true
+                },
                 onChange = { vm.setRule(g.id, it) },
             )
         }
@@ -95,7 +120,10 @@ fun ExportScreen(vm: MainViewModel) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${vm.manualIds.size} نفر به‌صورت دستی انتخاب شده")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showPicker = true }) { Text("انتخاب افراد") }
+                        OutlinedButton(onClick = {
+                            pickerGroup = null
+                            showPicker = true
+                        }) { Text("انتخاب افراد") }
                         if (vm.manualIds.isNotEmpty()) {
                             TextButton(onClick = { vm.updateManualIds(emptySet()) }) { Text("پاک کردن") }
                         }
@@ -161,10 +189,10 @@ fun ExportScreen(vm: MainViewModel) {
                             numbers.take(5).joinToString("  •  ") + if (numbers.size > 5) "  …" else "",
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Button(onClick = { vm.deliverNumbers(share = false) }, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { nameFor = false }, modifier = Modifier.fillMaxWidth()) {
                             Text("ذخیرهٔ فایل در گوشی")
                         }
-                        OutlinedButton(onClick = { vm.deliverNumbers(share = true) }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { nameFor = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("اشتراک‌گذاری فایل (تلگرام، ایمیل، …)")
                         }
                         OutlinedButton(
@@ -180,19 +208,70 @@ fun ExportScreen(vm: MainViewModel) {
         }
     }
 
+    nameFor?.let { share ->
+        var fileName by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { nameFor = null },
+            title = { Text("نام فایل خروجی") },
+            text = {
+                OutlinedTextField(
+                    value = fileName,
+                    onValueChange = { fileName = it },
+                    label = { Text("نام فایل را بنویسید") },
+                    placeholder = { Text(vm.defaultNumbersName()) },
+                    suffix = { Text(".${vm.exportFormat.extension}") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deliverNumbers(share, fileName)
+                    nameFor = null
+                }) { Text(if (share) "اشتراک‌گذاری" else "ذخیره") }
+            },
+            dismissButton = { TextButton(onClick = { nameFor = null }) { Text("انصراف") } },
+        )
+    }
+
     if (showPicker) {
-        ContactPickerDialog(vm, onDismiss = { showPicker = false })
+        ContactPickerDialog(vm, pickerGroup, onDismiss = { showPicker = false })
     }
 }
 
 @Composable
-private fun GroupRuleCard(name: String, size: Int, rule: GroupRule?, onChange: (GroupRule?) -> Unit) {
+private fun GroupRuleCard(
+    name: String,
+    size: Int,
+    rule: GroupRule?,
+    manualCount: Int,
+    onToggle: () -> Unit,
+    onPick: () -> Unit,
+    onChange: (GroupRule?) -> Unit,
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = rule != null, onCheckedChange = { onChange(if (it) GroupRule() else null) })
-                Text(name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                TriStateCheckbox(
+                    state = when {
+                        rule != null || (size > 0 && manualCount >= size) -> ToggleableState.On
+                        manualCount > 0 -> ToggleableState.Indeterminate
+                        else -> ToggleableState.Off
+                    },
+                    onClick = onToggle,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontWeight = FontWeight.Medium)
+                    if (rule == null && manualCount in 1 until size) {
+                        Text(
+                            "$manualCount از $size نفر دستی انتخاب شده",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 Text("$size نفر", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onPick) { Text("افراد") }
             }
             if (rule != null) {
                 Row(
@@ -230,12 +309,12 @@ private fun GroupRuleCard(name: String, size: Int, rule: GroupRule?, onChange: (
 }
 
 @Composable
-private fun ContactPickerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+private fun ContactPickerDialog(vm: MainViewModel, initialGroup: Long?, onDismiss: () -> Unit) {
     val all by vm.allContacts.collectAsState()
     val groups by vm.groups.collectAsState()
     val memberships by vm.memberships.collectAsState()
     var query by remember { mutableStateOf("") }
-    var groupId by remember { mutableStateOf<Long?>(null) }
+    var groupId by remember { mutableStateOf(initialGroup) }
     var firstN by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(vm.manualIds) }
     val sorted = remember(all) { all.sortedBy { it.displayName } }
@@ -252,6 +331,8 @@ private fun ContactPickerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
         }
         list
     }
+
+    fun pickedIn(gid: Long): Int = memberships.count { it.groupId == gid && it.contactId in picked }
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -273,7 +354,7 @@ private fun ContactPickerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 ) {
                     FilterChip(selected = groupId == null, onClick = { groupId = null }, label = { Text("همه") })
                     groups.forEach { g ->
-                        FilterChip(selected = groupId == g.id, onClick = { groupId = g.id }, label = { Text("${g.name} (${g.count})") })
+                        FilterChip(selected = groupId == g.id, onClick = { groupId = g.id }, label = { Text("${g.name} (${pickedIn(g.id)}/${g.count})") })
                     }
                 }
                 OutlinedTextField(
@@ -335,5 +416,16 @@ private fun ContactPickerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** کلیک روی تیک گروه: روشن/خاموش کردن کل گروه؛ اگر همهٔ اعضا دستی انتخاب شده بودند، انتخاب دستی‌شان برداشته می‌شود. */
+private fun toggleGroup(vm: MainViewModel, groupId: Long, members: Set<Long>) {
+    val rule = vm.exportRules[groupId]
+    val manualAll = members.isNotEmpty() && vm.manualIds.containsAll(members)
+    when {
+        rule != null -> vm.setRule(groupId, null)
+        manualAll -> vm.updateManualIds(vm.manualIds - members)
+        else -> vm.setRule(groupId, GroupRule())
     }
 }

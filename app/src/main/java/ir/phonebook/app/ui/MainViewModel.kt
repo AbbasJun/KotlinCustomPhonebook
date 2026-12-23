@@ -30,7 +30,9 @@ import ir.phonebook.app.data.ImportReport
 import ir.phonebook.app.data.Membership
 import ir.phonebook.app.data.PhoneBookRepository
 import ir.phonebook.app.data.SaveResult
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -248,6 +250,31 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun createGroupFromSelection(name: String, moveOut: Boolean) {
+        val ids = selectedIds
+        val from = if (moveOut) groupFilter.value else null
+        viewModelScope.launch {
+            if (repo.createGroupFrom(name, ids, from) == null) {
+                say("نام گروه خالی یا تکراری است.")
+            } else {
+                say("گروه «${name.trim()}» با ${ids.size} نفر ساخته شد.")
+                clearSelection()
+            }
+        }
+    }
+
+    fun splitGroup(groupId: Long, groupName: String, parts: Int, random: Boolean, deleteOriginal: Boolean) {
+        viewModelScope.launch {
+            repo.splitGroup(groupId, parts, random, groupName, deleteOriginal)
+            if (deleteOriginal) {
+                if (groupFilter.value == groupId) groupFilter.value = null
+                exportRules = exportRules - groupId
+                exportNumbers = null
+            }
+            say("گروه به $parts گروه تقسیم شد.")
+        }
+    }
+
     fun renameGroup(id: Long, name: String) {
         viewModelScope.launch {
             if (!repo.renameGroup(id, name)) say("نام گروه خالی یا تکراری است.") else say("نام گروه تغییر کرد.")
@@ -310,16 +337,98 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deliverNumbers(share: Boolean) {
+    fun defaultNumbersName(): String = "numbers-${stamp()}"
+
+    private fun cleanFileName(raw: String, fallback: String): String {
+        var n = raw.trim().replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "").trim().trim('.').trim()
+        val ext = exportFormat.extension
+        if (n.lowercase().endsWith(".$ext")) n = n.dropLast(ext.length + 1).trim()
+        return n.ifEmpty { fallback }.take(80)
+    }
+
+    fun deliverNumbers(share: Boolean, fileName: String) {
         val numbers = exportNumbers ?: return
+        val base = cleanFileName(fileName, defaultNumbersName())
         viewModelScope.launch {
             val bytes = withContext(Dispatchers.Default) { ExportFormatter.numbersFile(numbers, exportFormat, separator) }
-            outFile = OutFile("numbers-${stamp()}.${exportFormat.extension}", exportFormat.mime, bytes, share)
+            outFile = OutFile("$base.${exportFormat.extension}", exportFormat.mime, bytes, share)
         }
     }
 
     fun numbersAsText(): String =
         (exportNumbers ?: emptyList()).joinToString(separator.text)
+
+    // ---------------------------------------------------------------- پشتیبان خودکار هفتگی
+    var backupFolder by mutableStateOf<String?>(prefs.getString("backup_uri", null))
+        private set
+    var lastBackup by mutableStateOf(prefs.getLong("backup_last", 0L))
+        private set
+    var backupNagDismissed by mutableStateOf(prefs.getBoolean("backup_nag_off", false))
+        private set
+
+    fun dismissBackupNag() {
+        backupNagDismissed = true
+        prefs.edit().putBoolean("backup_nag_off", true).apply()
+    }
+
+    fun chooseBackupFolder(uri: Uri) {
+        try {
+            app.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        } catch (e: Exception) {
+            // برخی پوشه‌ها دسترسی دائمی نمی‌دهند؛ ادامه می‌دهیم
+        }
+        backupFolder = uri.toString()
+        prefs.edit().putString("backup_uri", uri.toString()).apply()
+        runBackup(manual = true)
+    }
+
+    fun disableAutoBackup() {
+        backupFolder = null
+        prefs.edit().remove("backup_uri").apply()
+    }
+
+    fun runBackup(manual: Boolean) {
+        val folder = backupFolder ?: return
+        viewModelScope.launch {
+            try {
+                val data = repo.backupData()
+                val bytes = withContext(Dispatchers.Default) { ExportFormatter.backupXlsx(data) }
+                withContext(Dispatchers.IO) {
+                    val dir = DocumentFile.fromTreeUri(app, Uri.parse(folder)) ?: throw java.io.IOException("no dir")
+                    val file = dir.createFile(ExportFormat.XLSX.mime, "phonebook-backup-${stamp()}.xlsx")
+                        ?: throw java.io.IOException("no file")
+                    app.contentResolver.openOutputStream(file.uri)?.use { it.write(bytes) }
+                        ?: throw java.io.IOException("no stream")
+                    // فقط ۸ پشتیبان آخر نگه داشته می‌شود
+                    dir.listFiles()
+                        .filter { it.name?.startsWith("phonebook-backup-") == true }
+                        .sortedByDescending { it.name }
+                        .drop(8)
+                        .forEach { it.delete() }
+                }
+                val now = System.currentTimeMillis()
+                lastBackup = now
+                prefs.edit().putLong("backup_last", now).apply()
+                if (manual) say("پشتیبان ذخیره شد.")
+            } catch (e: Exception) {
+                say("پشتیبان‌گیری ناموفق بود. از تنظیمات، پوشه را دوباره انتخاب کنید.")
+            }
+        }
+    }
+
+    init {
+        // هنگام باز شدن برنامه: اگر بیش از ۷ روز از آخرین پشتیبان گذشته باشد، خودکار پشتیبان می‌گیرد
+        viewModelScope.launch {
+            delay(4000)
+            val weekMs = 7L * 24 * 60 * 60 * 1000
+            if (backupFolder != null && totalContacts.value > 0 && System.currentTimeMillis() - lastBackup > weekMs) {
+                runBackup(manual = false)
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- پشتیبان و فایل نمونه
     fun exportBackup() {

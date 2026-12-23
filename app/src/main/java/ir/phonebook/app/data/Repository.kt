@@ -90,6 +90,38 @@ class PhoneBookRepository(private val db: AppDatabase) {
 
     suspend fun deleteGroup(id: Long) = dao.deleteGroup(id)
 
+    /** گروه جدید با اعضای داده‌شده می‌سازد؛ اگر [moveFromGroup] داده شود، آن‌ها از گروه قبلی خارج می‌شوند. */
+    suspend fun createGroupFrom(name: String, contactIds: Collection<Long>, moveFromGroup: Long?): Long? =
+        db.withTransaction {
+            val gid = createGroup(name) ?: return@withTransaction null
+            dao.insertMemberships(contactIds.map { Membership(it, gid) })
+            if (moveFromGroup != null) {
+                contactIds.toList().chunked(CHUNK).forEach { dao.removeFromGroup(moveFromGroup, it) }
+            }
+            gid
+        }
+
+    /** یک گروه را به [parts] گروه تقریباً مساوی تقسیم می‌کند (به ترتیب یا تصادفی). */
+    suspend fun splitGroup(groupId: Long, parts: Int, random: Boolean, baseName: String, deleteOriginal: Boolean): Int =
+        db.withTransaction {
+            val all = dao.membersOfGroup(groupId)
+            val members = if (random) all.shuffled() else all
+            val size = members.size
+            for (i in 0 until parts) {
+                val chunk = members.subList(size * i / parts, size * (i + 1) / parts)
+                var name = "$baseName - بخش ${i + 1}"
+                var n = 2
+                while (dao.groupIdByName(name) != null) {
+                    name = "$baseName - بخش ${i + 1} ($n)"
+                    n++
+                }
+                val gid = dao.insertGroup(Group(name = name))
+                dao.insertMemberships(chunk.map { Membership(it.id, gid) })
+            }
+            if (deleteOriginal) dao.deleteGroup(groupId)
+            parts
+        }
+
     suspend fun addToGroup(contactIds: Collection<Long>, groupId: Long) = db.withTransaction {
         dao.insertMemberships(contactIds.map { Membership(it, groupId) })
     }

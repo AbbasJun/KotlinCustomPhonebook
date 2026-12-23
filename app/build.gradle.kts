@@ -13,8 +13,9 @@ android {
         applicationId = "ir.phonebook.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        // در CI از تگ و شمارندهٔ اجرا خوانده می‌شود (-PappVersionName / -PappVersionCode)
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: 2
+        versionName = (project.findProperty("appVersionName") as String?) ?: "1.1"
     }
 
     // امضای نسخهٔ نهایی: اگر متغیرهای محیطی تنظیم باشند از کلید شما استفاده می‌شود، وگرنه با کلید debug امضا می‌شود (قابل نصب).
@@ -27,6 +28,16 @@ android {
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
             }
+        }
+    }
+
+    // یک APK جدا برای هر معماری + یک APK جامع (universal)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
         }
     }
 
@@ -67,6 +78,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
